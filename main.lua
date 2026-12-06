@@ -659,7 +659,7 @@ ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 
 local Main = Instance.new("Frame")
 Main.Name = "Main"
-Main.Size = UDim2.fromOffset(330, 510)
+Main.Size = UDim2.fromOffset(330, 530)
 Main.Position = UDim2.new(0.5, -165, 0.5, -255)
 Main.BackgroundColor3 = Color3.fromRGB(23, 23, 28)
 Main.BorderSizePixel = 0
@@ -729,14 +729,6 @@ local HeaderTitle = MakeLabel(
 )
 HeaderTitle.Font = Enum.Font.GothamBold
 
-local RuntimeLabel = MakeLabel(
-    Header,
-    string.format("Executor: %s | Version: v%s", ExecutorName, SCRIPT_VERSION),
-    UDim2.fromOffset(15, 29),
-    UDim2.new(1, -30, 0, 17),
-    10
-)
-RuntimeLabel.TextColor3 = Color3.fromRGB(145, 145, 160)
 
 local Status = MakeLabel(
     Main,
@@ -1041,6 +1033,16 @@ MakeLabel(
     10
 ).TextColor3 = Color3.fromRGB(145, 145, 155)
 
+
+local RuntimeLabel = MakeLabel(
+    Main,
+    string.format("Executor: %s | Versions: v%s", ExecutorName, SCRIPT_VERSION),
+    UDim2.fromOffset(15, 500),
+    UDim2.new(1, -30, 0, 18),
+    9
+)
+RuntimeLabel.TextColor3 = Color3.fromRGB(145, 145, 160)
+
 --==================================================
 -- DRAG WINDOW
 --==================================================
@@ -1192,20 +1194,7 @@ Connections.VersionHeartbeat = RunService.Heartbeat:Connect(function(deltaTime)
         local latest = FetchLatestVersion()
 
         if latest and IsRemoteNewer(latest, SCRIPT_VERSION) then
-            RuntimeLabel.Text = string.format(
-                "Executor: %s | Update: v%s available",
-                ExecutorName,
-                latest
-            )
-            RuntimeLabel.TextColor3 = Color3.fromRGB(255, 190, 90)
-
             warn("[LowResource] Update available:", latest)
-        else
-            RuntimeLabel.Text = string.format(
-                "Executor: %s | Version: v%s",
-                ExecutorName,
-                SCRIPT_VERSION
-            )
         end
 
         versionCheckBusy = false
