@@ -182,6 +182,43 @@ local Workspace = game:GetService("Workspace")
 local HttpService = game:GetService("HttpService")
 
 --==================================================
+-- EXECUTOR IDENTIFICATION
+--==================================================
+
+local function IdentifyExecutor()
+    local name = "Unknown Executor"
+    local version = "Unknown"
+
+    local success, detectedName, detectedVersion = pcall(function()
+        if type(identifyexecutor) == "function" then
+            return identifyexecutor()
+        elseif type(getexecutorname) == "function" then
+            return getexecutorname()
+        end
+    end)
+
+    if success then
+        if type(detectedName) == "string" and detectedName ~= "" then
+            name = detectedName
+        end
+
+        if type(detectedVersion) == "string" or type(detectedVersion) == "number" then
+            version = tostring(detectedVersion)
+        end
+    end
+
+    print("================================")
+    print("[LowResource] Executor Detection")
+    print("[LowResource] Name: " .. tostring(name))
+    print("[LowResource] Version: " .. tostring(version))
+    print("================================")
+
+    return name, version
+end
+
+local ExecutorName, ExecutorVersion = IdentifyExecutor()
+
+--==================================================
 -- CONFIG
 --==================================================
 
