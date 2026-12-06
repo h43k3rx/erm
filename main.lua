@@ -219,6 +219,58 @@ end
 local ExecutorName, ExecutorVersion = IdentifyExecutor()
 
 --==================================================
+-- VERSION MANAGER
+--==================================================
+
+local SCRIPT_VERSION = "1.0.1"
+local VERSION_URL =
+    "https://raw.githubusercontent.com/h43k3rx/erm/refs/heads/main/versions.txt"
+
+local function ParseVersion(value)
+    if type(value) ~= "string" then
+        return nil
+    end
+
+    local major, minor, patch = value:match("^v?(%d+)%.(%d+)%.(%d+)$")
+    if not major then
+        return nil
+    end
+
+    return tonumber(major), tonumber(minor), tonumber(patch)
+end
+
+local function IsRemoteNewer(remote, current)
+    local a, b, c = ParseVersion(remote)
+    local x, y, z = ParseVersion(current)
+
+    if not a or not x then
+        return false
+    end
+
+    if a ~= x then return a > x end
+    if b ~= y then return b > y end
+    return c > z
+end
+
+local function FetchLatestVersion()
+    local ok, result = pcall(function()
+        return game:HttpGet(VERSION_URL)
+    end)
+
+    if not ok or type(result) ~= "string" then
+        return nil
+    end
+
+    result = result:match("^%s*(.-)%s*$")
+    if not ParseVersion(result) then
+        return nil
+    end
+
+    return result
+end
+
+
+--==================================================
 -- CONFIG
 --==================================================
 
@@ -666,13 +718,23 @@ local HeaderCorner = Instance.new("UICorner")
 HeaderCorner.CornerRadius = UDim.new(0, 10)
 HeaderCorner.Parent = Header
 
-MakeLabel(
+local HeaderTitle = MakeLabel(
     Header,
     "LOW RESOURCE OPTIMIZER",
-    UDim2.fromOffset(15, 0),
-    UDim2.new(1, -30, 1, 0),
+    UDim2.fromOffset(15, 4),
+    UDim2.new(1, -30, 0, 23),
     14
-).Font = Enum.Font.GothamBold
+)
+HeaderTitle.Font = Enum.Font.GothamBold
+
+local RuntimeLabel = MakeLabel(
+    Header,
+    string.format("Executor: %s | Version: v%s", ExecutorName, SCRIPT_VERSION),
+    UDim2.fromOffset(15, 29),
+    UDim2.new(1, -30, 0, 17),
+    10
+)
+RuntimeLabel.TextColor3 = Color3.fromRGB(145, 145, 160)
 
 local Status = MakeLabel(
     Main,
@@ -1104,3 +1166,48 @@ end)
 
 print("[LowResource] Loaded successfully.")
 print("[LowResource] F = Toggle optimizer | T = Toggle UI")
+
+--==================================================
+-- VERSION HEARTBEAT CHECKER
+-- Checks once per interval; does not poll every frame.
+--==================================================
+
+local VERSION_CHECK_INTERVAL = 60
+local versionElapsed = 0
+local versionCheckBusy = false
+
+Connections.VersionHeartbeat = RunService.Heartbeat:Connect(function(deltaTime)
+    versionElapsed += deltaTime
+
+    if versionElapsed < VERSION_CHECK_INTERVAL or versionCheckBusy then
+        return
+    end
+
+    versionElapsed = 0
+    versionCheckBusy = true
+
+    task.spawn(function()
+        local latest = FetchLatestVersion()
+
+        if latest and IsRemoteNewer(latest, SCRIPT_VERSION) then
+            RuntimeLabel.Text = string.format(
+                "Executor: %s | Update: v%s available",
+                ExecutorName,
+                latest
+            )
+            RuntimeLabel.TextColor3 = Color3.fromRGB(255, 190, 90)
+
+            warn("[LowResource] Update available:", latest)
+        else
+            RuntimeLabel.Text = string.format(
+                "Executor: %s | Version: v%s",
+                ExecutorName,
+                SCRIPT_VERSION
+            )
+        end
+
+        versionCheckBusy = false
+    end)
+end)
+
+
