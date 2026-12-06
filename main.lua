@@ -190,7 +190,9 @@ local function IdentifyExecutor()
     local version = "Unknown"
 
     local success, detectedName, detectedVersion = pcall(function()
-        if type(identifyexecutor) == "function" then
+        if RunService:IsStudio() then
+            return "Roblox Studios", "Studio"
+        elseif type(identifyexecutor) == "function" then
             return identifyexecutor()
         elseif type(getexecutorname) == "function" then
             return getexecutorname()
