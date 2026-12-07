@@ -224,7 +224,7 @@ local ExecutorName, ExecutorVersion = IdentifyExecutor()
 -- VERSION MANAGER
 --==================================================
 
-local SCRIPT_VERSION = "1.1.0"
+local SCRIPT_VERSION = "1.1.1"
 local VERSION_URL =
     "https://raw.githubusercontent.com/h43k3rx/erm/refs/heads/main/versions.txt"
 
@@ -669,8 +669,8 @@ ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 
 local Main = Instance.new("Frame")
 Main.Name = "Main"
-Main.Size = UDim2.fromOffset(330, 560)
-Main.Position = UDim2.new(0.5, -165, 0.5, -280)
+Main.Size = UDim2.fromOffset(330, 580)
+Main.Position = UDim2.new(0.5, -165, 0.5, -290)
 Main.BackgroundColor3 = Color3.fromRGB(23, 23, 28)
 Main.BorderSizePixel = 0
 Main.Parent = ScreenGui
@@ -1095,6 +1095,15 @@ local RuntimeLabel = MakeLabel(
 )
 RuntimeLabel.TextColor3 = Color3.fromRGB(145, 145, 160)
 
+local UpdateCheckLabel = MakeLabel(
+    Main,
+    "UPDATE CHECK: STARTING...",
+    UDim2.fromOffset(15, 550),
+    UDim2.new(1, -30, 0, 18),
+    9
+)
+UpdateCheckLabel.TextColor3 = Color3.fromRGB(145, 145, 160)
+
 --==================================================
 -- DRAG WINDOW
 --==================================================
@@ -1253,33 +1262,70 @@ print("[LowResource] Loaded successfully.")
 print("[LowResource] Home = Open GUI | Insert = Toggle optimizer (default keybinds)")
 
 --==================================================
--- VERSION HEARTBEAT CHECKER
--- Checks once per interval; does not poll every frame.
+-- VERSION CHECKER
+-- Checks immediately, then every 10 seconds and reports status in the GUI.
 --==================================================
 
-local VERSION_CHECK_INTERVAL = 60
-local versionElapsed = 0
+local VERSION_CHECK_INTERVAL = 10
+local versionElapsed = VERSION_CHECK_INTERVAL
 local versionCheckBusy = false
+local nextCheckIn = 0
 
-Connections.VersionHeartbeat = RunService.Heartbeat:Connect(function(deltaTime)
-    versionElapsed += deltaTime
-
-    if versionElapsed < VERSION_CHECK_INTERVAL or versionCheckBusy then
+local function CheckForUpdate()
+    if versionCheckBusy then
         return
     end
 
-    versionElapsed = 0
     versionCheckBusy = true
+    UpdateCheckLabel.Text = "UPDATE CHECK: CHECKING..."
+    UpdateCheckLabel.TextColor3 = Color3.fromRGB(230, 190, 95)
 
     task.spawn(function()
         local latest = FetchLatestVersion()
 
-        if latest and IsRemoteNewer(latest, SCRIPT_VERSION) then
+        if not latest then
+            UpdateCheckLabel.Text = "UPDATE CHECK: UNAVAILABLE"
+            UpdateCheckLabel.TextColor3 = Color3.fromRGB(220, 145, 100)
+        elseif IsRemoteNewer(latest, SCRIPT_VERSION) then
+            UpdateCheckLabel.Text = "UPDATE AVAILABLE: v" .. latest
+            UpdateCheckLabel.TextColor3 = Color3.fromRGB(100, 190, 255)
             warn("[LowResource] Update available:", latest)
+        else
+            UpdateCheckLabel.Text = "UPDATE CHECK: UP TO DATE"
+            UpdateCheckLabel.TextColor3 = Color3.fromRGB(100, 220, 140)
         end
 
         versionCheckBusy = false
+        versionElapsed = 0
+        nextCheckIn = VERSION_CHECK_INTERVAL
     end)
+end
+
+-- Run the first check immediately after the GUI is ready.
+CheckForUpdate()
+
+Connections.VersionHeartbeat = RunService.Heartbeat:Connect(function(deltaTime)
+    if versionCheckBusy then
+        return
+    end
+
+    versionElapsed += deltaTime
+    local remaining = math.max(0, math.ceil(VERSION_CHECK_INTERVAL - versionElapsed))
+
+    if remaining ~= nextCheckIn then
+        nextCheckIn = remaining
+        if UpdateCheckLabel.Text == "UPDATE CHECK: UP TO DATE"
+        or UpdateCheckLabel.Text == "UPDATE CHECK: UNAVAILABLE" then
+            UpdateCheckLabel.Text = "UPDATE CHECK: " ..
+                (UpdateCheckLabel.Text:find("UP TO DATE") and "UP TO DATE" or "UNAVAILABLE") ..
+                " | NEXT: " .. tostring(remaining) .. "s"
+        elseif UpdateCheckLabel.Text:find("UPDATE AVAILABLE:") then
+            UpdateCheckLabel.Text = UpdateCheckLabel.Text:match("UPDATE AVAILABLE: v[%d%.]+") ..
+                " | NEXT: " .. tostring(remaining) .. "s"
+        end
+    end
+
+    if versionElapsed >= VERSION_CHECK_INTERVAL then
+        CheckForUpdate()
+    end
 end)
-
-
