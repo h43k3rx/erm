@@ -975,6 +975,8 @@ local ResetConfigButton = MakeButton(
     UDim2.new(0.5, -20, 0, 30)
 )
 
+local UpdateKeybindUI
+
 local function UpdateConfigUI()
     FPSValue.Text = tostring(Config.FPS)
     SliderFill.Size = UDim2.new((Config.FPS - 5) / 115, 0, 1, 0)
@@ -985,6 +987,7 @@ local function UpdateConfigUI()
     UpdateParticles()
     UpdateLights()
     UpdateBlackScreen()
+    if UpdateKeybindUI then UpdateKeybindUI() end
 
     if Enabled then
         Reapply()
@@ -1050,7 +1053,7 @@ local ToggleOptimizeKeyButton = MakeButton(
 OpenGuiKeyButton.TextSize = 10
 ToggleOptimizeKeyButton.TextSize = 10
 
-local function UpdateKeybindUI()
+UpdateKeybindUI = function()
     OpenGuiKeyButton.Text = "OPEN GUI: " .. string.upper(Config.OpenGuiKey)
     ToggleOptimizeKeyButton.Text = "TOGGLE: " .. string.upper(Config.ToggleOptimizeKey)
 end
