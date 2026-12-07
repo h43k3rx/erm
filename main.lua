@@ -1269,7 +1269,20 @@ print("[LowResource] Home = Open GUI | Insert = Toggle optimizer (default keybin
 local VERSION_CHECK_INTERVAL = 10
 local versionElapsed = VERSION_CHECK_INTERVAL
 local versionCheckBusy = false
-local nextCheckIn = 0
+local nextCheckIn = VERSION_CHECK_INTERVAL
+local updateStatusText = "UPDATE CHECK: STARTING..."
+local updateStatusColor = Color3.fromRGB(145, 145, 160)
+
+local function RenderUpdateStatus()
+    if versionCheckBusy then
+        UpdateCheckLabel.Text = "UPDATE CHECK: CHECKING..."
+        UpdateCheckLabel.TextColor3 = Color3.fromRGB(230, 190, 95)
+        return
+    end
+
+    UpdateCheckLabel.Text = updateStatusText .. " | NEXT: " .. tostring(nextCheckIn) .. "s"
+    UpdateCheckLabel.TextColor3 = updateStatusColor
+end
 
 local function CheckForUpdate()
     if versionCheckBusy then
@@ -1277,27 +1290,27 @@ local function CheckForUpdate()
     end
 
     versionCheckBusy = true
-    UpdateCheckLabel.Text = "UPDATE CHECK: CHECKING..."
-    UpdateCheckLabel.TextColor3 = Color3.fromRGB(230, 190, 95)
+    RenderUpdateStatus()
 
     task.spawn(function()
         local latest = FetchLatestVersion()
 
         if not latest then
-            UpdateCheckLabel.Text = "UPDATE CHECK: UNAVAILABLE"
-            UpdateCheckLabel.TextColor3 = Color3.fromRGB(220, 145, 100)
+            updateStatusText = "UPDATE CHECK: UNAVAILABLE"
+            updateStatusColor = Color3.fromRGB(220, 145, 100)
         elseif IsRemoteNewer(latest, SCRIPT_VERSION) then
-            UpdateCheckLabel.Text = "UPDATE AVAILABLE: v" .. latest
-            UpdateCheckLabel.TextColor3 = Color3.fromRGB(100, 190, 255)
+            updateStatusText = "UPDATE AVAILABLE: v" .. latest
+            updateStatusColor = Color3.fromRGB(100, 190, 255)
             warn("[LowResource] Update available:", latest)
         else
-            UpdateCheckLabel.Text = "UPDATE CHECK: UP TO DATE"
-            UpdateCheckLabel.TextColor3 = Color3.fromRGB(100, 220, 140)
+            updateStatusText = "UPDATE CHECK: UP TO DATE"
+            updateStatusColor = Color3.fromRGB(100, 220, 140)
         end
 
         versionCheckBusy = false
         versionElapsed = 0
         nextCheckIn = VERSION_CHECK_INTERVAL
+        RenderUpdateStatus()
     end)
 end
 
@@ -1314,15 +1327,7 @@ Connections.VersionHeartbeat = RunService.Heartbeat:Connect(function(deltaTime)
 
     if remaining ~= nextCheckIn then
         nextCheckIn = remaining
-        if UpdateCheckLabel.Text == "UPDATE CHECK: UP TO DATE"
-        or UpdateCheckLabel.Text == "UPDATE CHECK: UNAVAILABLE" then
-            UpdateCheckLabel.Text = "UPDATE CHECK: " ..
-                (UpdateCheckLabel.Text:find("UP TO DATE") and "UP TO DATE" or "UNAVAILABLE") ..
-                " | NEXT: " .. tostring(remaining) .. "s"
-        elseif UpdateCheckLabel.Text:find("UPDATE AVAILABLE:") then
-            UpdateCheckLabel.Text = UpdateCheckLabel.Text:match("UPDATE AVAILABLE: v[%d%.]+") ..
-                " | NEXT: " .. tostring(remaining) .. "s"
-        end
+        RenderUpdateStatus()
     end
 
     if versionElapsed >= VERSION_CHECK_INTERVAL then
