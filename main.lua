@@ -224,7 +224,7 @@ local ExecutorName, ExecutorVersion = IdentifyExecutor()
 -- VERSION MANAGER
 --==================================================
 
-local SCRIPT_VERSION = "1.1.1"
+local SCRIPT_VERSION = "1.1.2"
 local VERSION_URL =
     "https://raw.githubusercontent.com/h43k3rx/erm/refs/heads/main/versions.txt"
 
@@ -1054,7 +1054,7 @@ OpenGuiKeyButton.TextSize = 10
 ToggleOptimizeKeyButton.TextSize = 10
 
 UpdateKeybindUI = function()
-    OpenGuiKeyButton.Text = "OPEN GUI: " .. string.upper(Config.OpenGuiKey)
+    OpenGuiKeyButton.Text = "TOGGLE GUI: " .. string.upper(Config.OpenGuiKey)
     ToggleOptimizeKeyButton.Text = "TOGGLE: " .. string.upper(Config.ToggleOptimizeKey)
 end
 
@@ -1226,7 +1226,7 @@ Connections.Hotkeys = UIS.InputBegan:Connect(function(input, gameProcessed)
         ToggleOptimizer()
         UpdateStatus()
     elseif input.KeyCode.Name == Config.OpenGuiKey then
-        Main.Visible = true
+        Main.Visible = not Main.Visible
     end
 end)
 
