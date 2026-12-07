@@ -224,7 +224,7 @@ local ExecutorName, ExecutorVersion = IdentifyExecutor()
 -- VERSION MANAGER
 --==================================================
 
-local SCRIPT_VERSION = "1.0.1"
+local SCRIPT_VERSION = "1.1.0"
 local VERSION_URL =
     "https://raw.githubusercontent.com/h43k3rx/erm/refs/heads/main/versions.txt"
 
@@ -284,7 +284,9 @@ local Defaults = {
     Lights = true,
     BlackScreen = false,
     AutoEnable = true,
-    Mode = "CUSTOM"
+    Mode = "CUSTOM",
+    OpenGuiKey = "Home",
+    ToggleOptimizeKey = "Insert"
 }
 
 local Presets = {
@@ -392,6 +394,14 @@ local function LoadConfig()
     if type(data.Mode) == "string"
     and (Presets[data.Mode] or data.Mode == "CUSTOM") then
         Config.Mode = data.Mode
+    end
+
+    if type(data.OpenGuiKey) == "string" and Enum.KeyCode[data.OpenGuiKey] then
+        Config.OpenGuiKey = data.OpenGuiKey
+    end
+
+    if type(data.ToggleOptimizeKey) == "string" and Enum.KeyCode[data.ToggleOptimizeKey] then
+        Config.ToggleOptimizeKey = data.ToggleOptimizeKey
     end
 end
 
@@ -659,8 +669,8 @@ ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 
 local Main = Instance.new("Frame")
 Main.Name = "Main"
-Main.Size = UDim2.fromOffset(330, 530)
-Main.Position = UDim2.new(0.5, -165, 0.5, -255)
+Main.Size = UDim2.fromOffset(330, 560)
+Main.Position = UDim2.new(0.5, -165, 0.5, -280)
 Main.BackgroundColor3 = Color3.fromRGB(23, 23, 28)
 Main.BorderSizePixel = 0
 Main.Parent = ScreenGui
@@ -1017,27 +1027,66 @@ ResetConfigButton.MouseButton1Click:Connect(function()
     print("[LowResource] Config reset to defaults.")
 end)
 
+--==================================================
+-- CUSTOM KEYBINDS
+--==================================================
+
+local PendingKeybind = nil
+
+local OpenGuiKeyButton = MakeButton(
+    Main,
+    "",
+    UDim2.fromOffset(15, 452),
+    UDim2.new(0.5, -20, 0, 26)
+)
+
+local ToggleOptimizeKeyButton = MakeButton(
+    Main,
+    "",
+    UDim2.new(0.5, 5, 0, 452),
+    UDim2.new(0.5, -20, 0, 26)
+)
+
+OpenGuiKeyButton.TextSize = 10
+ToggleOptimizeKeyButton.TextSize = 10
+
+local function UpdateKeybindUI()
+    OpenGuiKeyButton.Text = "OPEN GUI: " .. string.upper(Config.OpenGuiKey)
+    ToggleOptimizeKeyButton.Text = "TOGGLE: " .. string.upper(Config.ToggleOptimizeKey)
+end
+
+OpenGuiKeyButton.MouseButton1Click:Connect(function()
+    PendingKeybind = "OpenGuiKey"
+    OpenGuiKeyButton.Text = "PRESS A KEY..."
+end)
+
+ToggleOptimizeKeyButton.MouseButton1Click:Connect(function()
+    PendingKeybind = "ToggleOptimizeKey"
+    ToggleOptimizeKeyButton.Text = "PRESS A KEY..."
+end)
+
+UpdateKeybindUI()
+
+MakeLabel(
+    Main,
+    "Click a keybind button, then press your desired key.",
+    UDim2.fromOffset(15, 482),
+    UDim2.new(1, -30, 0, 16),
+    9
+).TextColor3 = Color3.fromRGB(145, 145, 155)
+
 MakeLabel(
     Main,
     "CONFIG AUTO-SAVES WHEN SETTINGS CHANGE",
-    UDim2.fromOffset(15, 452),
-    UDim2.new(1, -30, 0, 18),
+    UDim2.fromOffset(15, 505),
+    UDim2.new(1, -30, 0, 16),
     9
 ).TextColor3 = Color3.fromRGB(120, 220, 150)
-
-MakeLabel(
-    Main,
-    "F: Toggle optimizer     T: Hide / Show UI",
-    UDim2.fromOffset(15, 476),
-    UDim2.new(1, -30, 0, 20),
-    10
-).TextColor3 = Color3.fromRGB(145, 145, 155)
-
 
 local RuntimeLabel = MakeLabel(
     Main,
     string.format("Executor: %s | Versions: v%s", ExecutorName, SCRIPT_VERSION),
-    UDim2.fromOffset(15, 500),
+    UDim2.fromOffset(15, 530),
     UDim2.new(1, -30, 0, 18),
     9
 )
@@ -1126,17 +1175,46 @@ end)
 --==================================================
 
 Connections.Hotkeys = UIS.InputBegan:Connect(function(input, gameProcessed)
-    -- Không dùng gameProcessed để tránh game chặn phím F/T.
     if UIS:GetFocusedTextBox() then
         return
     end
 
-    if input.KeyCode == Enum.KeyCode.F then
+    if PendingKeybind then
+        if input.KeyCode == Enum.KeyCode.Unknown then
+            return
+        end
+
+        if input.KeyCode == Enum.KeyCode.Escape then
+            PendingKeybind = nil
+            UpdateKeybindUI()
+            return
+        end
+
+        local newKey = input.KeyCode.Name
+        local otherKey = PendingKeybind == "OpenGuiKey"
+            and Config.ToggleOptimizeKey
+            or Config.OpenGuiKey
+
+        if newKey == otherKey then
+            warn("[LowResource] That key is already assigned to the other action.")
+            PendingKeybind = nil
+            UpdateKeybindUI()
+            return
+        end
+
+        Config[PendingKeybind] = newKey
+        PendingKeybind = nil
+        UpdateKeybindUI()
+        AutoSave()
+        print("[LowResource] Keybind updated:", newKey)
+        return
+    end
+
+    if input.KeyCode.Name == Config.ToggleOptimizeKey then
         ToggleOptimizer()
         UpdateStatus()
-
-    elseif input.KeyCode == Enum.KeyCode.T then
-        Main.Visible = not Main.Visible
+    elseif input.KeyCode.Name == Config.OpenGuiKey then
+        Main.Visible = true
     end
 end)
 
@@ -1169,7 +1247,7 @@ task.delay(1, function()
 end)
 
 print("[LowResource] Loaded successfully.")
-print("[LowResource] F = Toggle optimizer | T = Toggle UI")
+print("[LowResource] Home = Open GUI | Insert = Toggle optimizer (default keybinds)")
 
 --==================================================
 -- VERSION HEARTBEAT CHECKER
