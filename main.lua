@@ -10,6 +10,7 @@
 
 local Players = game:GetService("Players")
 local TweenService = game:GetService("TweenService")
+local StarterGui = game:GetService("StarterGui")
 local Player = Players.LocalPlayer
 local PlayerGui = Player:WaitForChild("PlayerGui")
 
@@ -144,6 +145,8 @@ pcall(function()
     end
 end)
 
+ExecutorEnv.__LowResourceShutdown = false
+
 local QueueFunction =
     queue_on_teleport
     or queueonteleport
@@ -154,7 +157,7 @@ local QueueFunction =
 
 if type(QueueFunction) == "function" then
     local queuedCode = string.format(
-        'repeat task.wait(0.25) until game:IsLoaded(); loadstring(game:HttpGet(%q))()',
+        'repeat task.wait(0.25) until game:IsLoaded(); local e = _G; pcall(function() if type(getgenv) == "function" then e = getgenv() end end); if not (type(e) == "table" and e.__LowResourceShutdown) then loadstring(game:HttpGet(%q))() end',
         SCRIPT_URL
     )
 
@@ -224,7 +227,7 @@ local ExecutorName, ExecutorVersion = IdentifyExecutor()
 -- VERSION MANAGER
 --==================================================
 
-local SCRIPT_VERSION = "1.1.2"
+local SCRIPT_VERSION = "1.2.0"
 local VERSION_URL =
     "https://raw.githubusercontent.com/h43k3rx/erm/refs/heads/main/versions.txt"
 
@@ -326,6 +329,7 @@ local Folder = "LowResource"
 local ConfigFile = Folder .. "/config.json"
 
 local Enabled = false
+local Destroyed = false
 local SavedSettings = {}
 local Processed = {}
 local Connections = {}
@@ -622,7 +626,7 @@ end
 --==================================================
 
 local function EnableOptimizer()
-    if Enabled then
+    if Enabled or Destroyed then
         return
     end
 
@@ -738,7 +742,29 @@ local HeaderTitle = MakeLabel(
     14
 )
 HeaderTitle.Font = Enum.Font.GothamBold
+HeaderTitle.Size = UDim2.new(1, -105, 0, 23)
 
+local MinimizeButton = MakeButton(
+    Header,
+    "–",
+    UDim2.new(1, -78, 0, 12),
+    UDim2.fromOffset(28, 30)
+)
+MinimizeButton.TextSize = 20
+MinimizeButton.MouseButton1Click:Connect(function()
+    if not Destroyed then
+        Main.Visible = false
+    end
+end)
+
+local CloseButton = MakeButton(
+    Header,
+    "X",
+    UDim2.new(1, -42, 0, 12),
+    UDim2.fromOffset(28, 30)
+)
+CloseButton.BackgroundColor3 = Color3.fromRGB(155, 55, 55)
+CloseButton.TextColor3 = Color3.fromRGB(255, 255, 255)
 
 local Status = MakeLabel(
     Main,
@@ -1161,6 +1187,52 @@ end
 SetGuiParent(BlackGui)
 SetGuiParent(ScreenGui)
 
+--==================================================
+-- SHUTDOWN
+--==================================================
+
+local function ShutdownScript()
+    if Destroyed then
+        return
+    end
+
+    Destroyed = true
+    ExecutorEnv.__LowResourceShutdown = true
+
+    if Enabled then
+        DisableOptimizer()
+    else
+        ScanId += 1
+        RestoreSettings()
+        RestoreFPS()
+    end
+
+    for _, connection in pairs(Connections) do
+        if connection then
+            pcall(function()
+                connection:Disconnect()
+            end)
+        end
+    end
+    table.clear(Connections)
+
+    pcall(function() LoadingGui:Destroy() end)
+    pcall(function() BlackGui:Destroy() end)
+    pcall(function() ScreenGui:Destroy() end)
+
+    pcall(function()
+        StarterGui:SetCore("SendNotification", {
+            Title = "Low Resource Optimizer",
+            Text = "Script stopped successfully",
+            Duration = 4
+        })
+    end)
+
+    print("[LowResource] Script shutdown successfully.")
+end
+
+CloseButton.MouseButton1Click:Connect(ShutdownScript)
+
 -- Fade the loading screen away to reveal the main optimizer UI.
 task.spawn(function()
     local fadeInfo = TweenInfo.new(0.55, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
@@ -1187,7 +1259,7 @@ end)
 --==================================================
 
 Connections.Hotkeys = UIS.InputBegan:Connect(function(input, gameProcessed)
-    if UIS:GetFocusedTextBox() then
+    if Destroyed or UIS:GetFocusedTextBox() then
         return
     end
 
@@ -1225,7 +1297,8 @@ Connections.Hotkeys = UIS.InputBegan:Connect(function(input, gameProcessed)
     if input.KeyCode.Name == Config.ToggleOptimizeKey then
         ToggleOptimizer()
         UpdateStatus()
-    elseif input.KeyCode.Name == Config.OpenGuiKey then
+    elseif input.KeyCode == Enum.KeyCode.Home
+        or input.KeyCode.Name == Config.OpenGuiKey then
         Main.Visible = not Main.Visible
     end
 end)
@@ -1235,7 +1308,7 @@ end)
 --==================================================
 
 Connections.DescendantAdded = Workspace.DescendantAdded:Connect(function(obj)
-    if Enabled then
+    if not Destroyed and Enabled then
         task.defer(function()
             if Enabled then
                 OptimizeObject(obj)
@@ -1251,7 +1324,33 @@ end)
 UpdateStatus()
 ApplyBlackScreen()
 
+task.spawn(function()
+    for attempt = 1, 6 do
+        if Destroyed then
+            return
+        end
+
+        local ok = pcall(function()
+            StarterGui:SetCore("SendNotification", {
+                Title = "Script initialized",
+                Text = "Toggle GUI by pressing HOME",
+                Duration = 5
+            })
+        end)
+
+        if ok then
+            break
+        end
+
+        task.wait(0.5)
+    end
+end)
+
 task.delay(1, function()
+    if Destroyed then
+        return
+    end
+
     if Config.AutoEnable then
         EnableOptimizer()
         UpdateStatus()
@@ -1295,6 +1394,11 @@ local function CheckForUpdate()
     task.spawn(function()
         local latest = FetchLatestVersion()
 
+        if Destroyed then
+            versionCheckBusy = false
+            return
+        end
+
         if not latest then
             updateStatusText = "UPDATE CHECK: UNAVAILABLE"
             updateStatusColor = Color3.fromRGB(220, 145, 100)
@@ -1318,7 +1422,7 @@ end
 CheckForUpdate()
 
 Connections.VersionHeartbeat = RunService.Heartbeat:Connect(function(deltaTime)
-    if versionCheckBusy then
+    if Destroyed or versionCheckBusy then
         return
     end
 
