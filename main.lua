@@ -281,7 +281,7 @@ local ExecutorName, ExecutorVersion = IdentifyExecutor()
 -- VERSION MANAGER
 --==================================================
 
-local SCRIPT_VERSION = "1.3.1"
+local SCRIPT_VERSION = "1.3.2-SNAPSHOT"
 local VERSION_URL =
     "https://raw.githubusercontent.com/h43k3rx/erm/refs/heads/main/versions.txt"
 
@@ -576,7 +576,13 @@ local function SaveMapProperty(obj, property, value)
     end)
 end
 
+local MapRemovalRunId = 0
+local MAP_REMOVAL_BATCH_SIZE = 100
+
 local function RestoreMapVisuals()
+    -- Cancel any in-progress gradual map pass before restoring visuals.
+    MapRemovalRunId += 1
+
     for obj, properties in pairs(MapSavedSettings) do
         if obj and obj.Parent then
             for property, original in pairs(properties) do
@@ -656,12 +662,29 @@ end
 
 local function ApplyMapRemoval()
     if not Config.RemoveMaps then
+        MapRemovalRunId += 1
         return
     end
 
-    for _, obj in ipairs(Workspace:GetDescendants()) do
-        ApplyMapObject(obj)
-    end
+    -- Process the map gradually so a large workspace does not freeze the client.
+    MapRemovalRunId += 1
+    local runId = MapRemovalRunId
+
+    task.spawn(function()
+        local descendants = Workspace:GetDescendants()
+
+        for index, obj in ipairs(descendants) do
+            if Destroyed or not Config.RemoveMaps or runId ~= MapRemovalRunId then
+                return
+            end
+
+            ApplyMapObject(obj)
+
+            if index % MAP_REMOVAL_BATCH_SIZE == 0 then
+                task.wait()
+            end
+        end
+    end)
 end
 
 local function ToGray(color)
