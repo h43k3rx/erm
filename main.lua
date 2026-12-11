@@ -281,7 +281,7 @@ local ExecutorName, ExecutorVersion = IdentifyExecutor()
 -- VERSION MANAGER
 --==================================================
 
-local SCRIPT_VERSION = "1.3.0"
+local SCRIPT_VERSION = "1.3.1"
 local VERSION_URL =
     "https://raw.githubusercontent.com/h43k3rx/erm/refs/heads/main/versions.txt"
 
@@ -340,6 +340,7 @@ local Defaults = {
     Particles = true,
     Lights = true,
     BlackScreen = false,
+    RemoveMaps = false,
     AutoEnable = true,
     Mode = "CUSTOM",
     OpenGuiKey = "Home",
@@ -370,6 +371,24 @@ local Presets = {
         Particles = true,
         Lights = true,
         BlackScreen = false
+    },
+    SUPER_ULTRA_LOW = {
+        FPS = 15,
+        Grayscale = true,
+        Shadows = true,
+        Particles = true,
+        Lights = true,
+        BlackScreen = false,
+        RemoveMaps = true
+    },
+    AFK_BALANCE = {
+        FPS = 25,
+        Grayscale = true,
+        Shadows = true,
+        Particles = true,
+        Lights = true,
+        BlackScreen = true,
+        RemoveMaps = true
     }
 }
 
@@ -533,6 +552,116 @@ local function RestoreSettings()
 
     table.clear(SavedSettings)
     table.clear(Processed)
+end
+
+-- REMOVE MAPS: hide map visuals without deleting instances or changing physics.
+-- Interactive models/parts are kept visible; scripts, prompts, detectors,
+-- collisions, touch and query properties are never modified.
+local MapSavedSettings = {}
+
+local function SaveMapProperty(obj, property, value)
+    MapSavedSettings[obj] = MapSavedSettings[obj] or {}
+
+    if MapSavedSettings[obj][property] == nil then
+        local ok, original = pcall(function()
+            return obj[property]
+        end)
+        if ok then
+            MapSavedSettings[obj][property] = original
+        end
+    end
+
+    pcall(function()
+        obj[property] = value
+    end)
+end
+
+local function RestoreMapVisuals()
+    for obj, properties in pairs(MapSavedSettings) do
+        if obj and obj.Parent then
+            for property, original in pairs(properties) do
+                pcall(function()
+                    obj[property] = original
+                end)
+            end
+        end
+    end
+    table.clear(MapSavedSettings)
+end
+
+local function IsInteractionObject(obj)
+    return obj:IsA("ProximityPrompt")
+        or obj:IsA("ClickDetector")
+        or obj.ClassName == "TouchTransmitter"
+end
+
+local function IsProtectedMapPart(part)
+    if part:IsA("Seat") or part:IsA("VehicleSeat")
+        or part:IsA("SpawnLocation") or part:IsA("TrussPart") then
+        return true
+    end
+
+    local character = part:FindFirstAncestorOfClass("Model")
+    if character and Players:GetPlayerFromCharacter(character) then
+        return true
+    end
+
+    local ancestor = part
+    while ancestor and ancestor ~= Workspace do
+        if ancestor:IsA("Tool") or ancestor:IsA("Accessory") then
+            return true
+        end
+
+        if ancestor:IsA("Model") then
+            for _, descendant in ipairs(ancestor:GetDescendants()) do
+                if IsInteractionObject(descendant) then
+                    return true
+                end
+            end
+        end
+
+        ancestor = ancestor.Parent
+    end
+
+    for _, descendant in ipairs(part:GetDescendants()) do
+        if IsInteractionObject(descendant) then
+            return true
+        end
+    end
+
+    return false
+end
+
+local function ApplyMapObject(obj)
+    if not Config.RemoveMaps or not obj or not obj.Parent then
+        return
+    end
+
+    if obj:IsA("BasePart") then
+        if not IsProtectedMapPart(obj) then
+            SaveMapProperty(obj, "Transparency", 1)
+            SaveMapProperty(obj, "LocalTransparencyModifier", 1)
+        end
+    elseif obj:IsA("Decal") or obj:IsA("Texture") then
+        local parent = obj.Parent
+        if not (parent and parent:IsA("BasePart") and IsProtectedMapPart(parent)) then
+            SaveMapProperty(obj, "Transparency", 1)
+        end
+    elseif obj:IsA("ParticleEmitter") or obj:IsA("Trail")
+        or obj:IsA("Beam") or obj:IsA("Fire")
+        or obj:IsA("Smoke") or obj:IsA("Sparkles") then
+        SaveMapProperty(obj, "Enabled", false)
+    end
+end
+
+local function ApplyMapRemoval()
+    if not Config.RemoveMaps then
+        return
+    end
+
+    for _, obj in ipairs(Workspace:GetDescendants()) do
+        ApplyMapObject(obj)
+    end
 end
 
 local function ToGray(color)
@@ -727,8 +856,8 @@ ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 
 local Main = Instance.new("Frame")
 Main.Name = "Main"
-Main.Size = UDim2.fromOffset(330, 580)
-Main.Position = UDim2.new(0.5, -165, 0.5, -290)
+Main.Size = UDim2.fromOffset(330, 650)
+Main.Position = UDim2.new(0.5, -165, 0.5, -325)
 Main.BackgroundColor3 = Color3.fromRGB(23, 23, 28)
 Main.BorderSizePixel = 0
 Main.Parent = ScreenGui
@@ -862,7 +991,9 @@ local ModeButtons = {}
 local ModeNames = {
     {"BALANCED", "BALANCED"},
     {"PERFORMANCE", "PERFORMANCE"},
-    {"ULTRA LOW", "ULTRA_LOW"}
+    {"ULTRA LOW", "ULTRA_LOW"},
+    {"SUPER ULTRA LOW", "SUPER_ULTRA_LOW"},
+    {"AFK BALANCE", "AFK_BALANCE"}
 }
 
 local function UpdateModeUI()
@@ -875,13 +1006,22 @@ local function UpdateModeUI()
 end
 
 for index, item in ipairs(ModeNames) do
+    local x, y
+    if index <= 3 then
+        x = 15 + (index - 1) * 101
+        y = 188
+    else
+        x = 65 + (index - 4) * 101
+        y = 220
+    end
+
     local button = MakeButton(
         Main,
         item[1],
-        UDim2.new(0, 15 + (index - 1) * 101, 0, 188),
+        UDim2.fromOffset(x, y),
         UDim2.fromOffset(96, 28)
     )
-    button.TextSize = 10
+    button.TextSize = index >= 4 and 8 or 10
     ModeButtons[item[2]] = button
 end
 
@@ -1019,6 +1159,12 @@ local function MakeToggle(name, key, y)
 
         if key == "BlackScreen" then
             ApplyBlackScreen()
+        elseif key == "RemoveMaps" then
+            if Config.RemoveMaps then
+                ApplyMapRemoval()
+            else
+                RestoreMapVisuals()
+            end
         elseif Enabled then
             Reapply()
         end
@@ -1031,11 +1177,12 @@ local function MakeToggle(name, key, y)
     return Update
 end
 
-local UpdateGrayscale = MakeToggle("GRAYSCALE", "Grayscale", 224)
-local UpdateShadows = MakeToggle("DISABLE SHADOWS", "Shadows", 262)
-local UpdateParticles = MakeToggle("DISABLE PARTICLES", "Particles", 300)
-local UpdateLights = MakeToggle("DISABLE LIGHTS", "Lights", 338)
-local UpdateBlackScreen = MakeToggle("BLACK SCREEN", "BlackScreen", 376)
+local UpdateGrayscale = MakeToggle("GRAYSCALE", "Grayscale", 258)
+local UpdateShadows = MakeToggle("DISABLE SHADOWS", "Shadows", 296)
+local UpdateParticles = MakeToggle("DISABLE PARTICLES", "Particles", 334)
+local UpdateLights = MakeToggle("DISABLE LIGHTS", "Lights", 372)
+local UpdateBlackScreen = MakeToggle("BLACK SCREEN", "BlackScreen", 410)
+local UpdateRemoveMaps = MakeToggle("REMOVE MAPS", "RemoveMaps", 448)
 
 --==================================================
 -- CONFIG BUTTONS
@@ -1067,12 +1214,19 @@ local function UpdateConfigUI()
     UpdateParticles()
     UpdateLights()
     UpdateBlackScreen()
+    UpdateRemoveMaps()
     if UpdateKeybindUI then UpdateKeybindUI() end
 
     if Enabled then
         Reapply()
     else
         ApplyBlackScreen()
+    end
+
+    if Config.RemoveMaps then
+        ApplyMapRemoval()
+    else
+        RestoreMapVisuals()
     end
 end
 
@@ -1091,8 +1245,8 @@ for mode, button in pairs(ModeButtons) do
     end)
 end
 
-LoadConfigButton.Position = UDim2.fromOffset(15, 414)
-ResetConfigButton.Position = UDim2.new(0.5, 5, 0, 414)
+LoadConfigButton.Position = UDim2.fromOffset(15, 486)
+ResetConfigButton.Position = UDim2.new(0.5, 5, 0, 486)
 
 LoadConfigButton.MouseButton1Click:Connect(function()
     LoadConfig()
@@ -1119,14 +1273,14 @@ local PendingKeybind = nil
 local OpenGuiKeyButton = MakeButton(
     Main,
     "",
-    UDim2.fromOffset(15, 452),
+    UDim2.fromOffset(15, 524),
     UDim2.new(0.5, -20, 0, 26)
 )
 
 local ToggleOptimizeKeyButton = MakeButton(
     Main,
     "",
-    UDim2.new(0.5, 5, 0, 452),
+    UDim2.new(0.5, 5, 0, 524),
     UDim2.new(0.5, -20, 0, 26)
 )
 
@@ -1153,7 +1307,7 @@ UpdateKeybindUI()
 MakeLabel(
     Main,
     "Click a keybind button, then press your desired key.",
-    UDim2.fromOffset(15, 482),
+    UDim2.fromOffset(15, 554),
     UDim2.new(1, -30, 0, 16),
     9
 ).TextColor3 = Color3.fromRGB(145, 145, 155)
@@ -1161,7 +1315,7 @@ MakeLabel(
 MakeLabel(
     Main,
     "CONFIG AUTO-SAVES WHEN SETTINGS CHANGE",
-    UDim2.fromOffset(15, 505),
+    UDim2.fromOffset(15, 577),
     UDim2.new(1, -30, 0, 16),
     9
 ).TextColor3 = Color3.fromRGB(120, 220, 150)
@@ -1169,7 +1323,7 @@ MakeLabel(
 local RuntimeLabel = MakeLabel(
     Main,
     string.format("Executor: %s | Versions: v%s", ExecutorName, SCRIPT_VERSION),
-    UDim2.fromOffset(15, 530),
+    UDim2.fromOffset(15, 602),
     UDim2.new(1, -30, 0, 18),
     9
 )
@@ -1178,7 +1332,7 @@ RuntimeLabel.TextColor3 = Color3.fromRGB(145, 145, 160)
 local UpdateCheckLabel = MakeLabel(
     Main,
     "UPDATE CHECK: STARTING...",
-    UDim2.fromOffset(15, 550),
+    UDim2.fromOffset(15, 622),
     UDim2.new(1, -30, 0, 18),
     9
 )
@@ -1270,6 +1424,8 @@ local function ShutdownScript()
         RestoreSettings()
         RestoreFPS()
     end
+
+    RestoreMapVisuals()
 
     for _, connection in pairs(Connections) do
         if connection then
@@ -1372,13 +1528,23 @@ end)
 --==================================================
 
 Connections.DescendantAdded = Workspace.DescendantAdded:Connect(function(obj)
-    if not Destroyed and Enabled then
-        task.defer(function()
-            if Enabled then
-                OptimizeObject(obj)
-            end
-        end)
+    if Destroyed then
+        return
     end
+
+    task.defer(function()
+        if Destroyed then
+            return
+        end
+
+        if Enabled then
+            OptimizeObject(obj)
+        end
+
+        if Config.RemoveMaps then
+            ApplyMapObject(obj)
+        end
+    end)
 end)
 
 --==================================================
