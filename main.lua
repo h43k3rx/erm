@@ -14,6 +14,67 @@ local StarterGui = game:GetService("StarterGui")
 local Player = Players.LocalPlayer
 local PlayerGui = Player:WaitForChild("PlayerGui")
 
+--==================================================
+-- DUPLICATE INSTANCE GUARD (must run before creating any UI)
+--==================================================
+
+local ExecutorEnv = _G
+pcall(function()
+    if type(getgenv) == "function" then
+        ExecutorEnv = getgenv()
+    end
+end)
+
+local INSTANCE_STATE_KEY = "__LowResourceOptimizerState"
+local InstanceToken = {}
+local currentJobId = tostring(game.JobId or "")
+local previousState = type(ExecutorEnv) == "table"
+    and ExecutorEnv[INSTANCE_STATE_KEY]
+    or nil
+
+local function HasExistingGui()
+    local coreGui
+    pcall(function()
+        coreGui = game:GetService("CoreGui")
+    end)
+
+    local containers = {PlayerGui}
+    if coreGui then
+        table.insert(containers, coreGui)
+    end
+
+    for _, container in ipairs(containers) do
+        if container then
+            if container:FindFirstChild("LowResourceOptimizer")
+                or container:FindFirstChild("LowResourceLoading") then
+                return true
+            end
+        end
+    end
+
+    return false
+end
+
+local stateIsActive = type(previousState) == "table"
+    and previousState.jobId == currentJobId
+    and (previousState.status == "initializing" or previousState.status == "running")
+local initializationIsStale = stateIsActive
+    and previousState.status == "initializing"
+    and type(previousState.startedAt) == "number"
+    and (os.clock() - previousState.startedAt) > 90
+
+if stateIsActive and not initializationIsStale or HasExistingGui() then
+    warn("[Low Resources] Double UI")
+    return
+end
+
+ExecutorEnv[INSTANCE_STATE_KEY] = {
+    token = InstanceToken,
+    status = "initializing",
+    startedAt = os.clock(),
+    jobId = currentJobId
+}
+
 local LoadingGui = Instance.new("ScreenGui")
 LoadingGui.Name = "LowResourceLoading"
 LoadingGui.IgnoreGuiInset = true
@@ -138,13 +199,6 @@ LoadingPercent.TextColor3 = Color3.fromRGB(75, 220, 130)
 local SCRIPT_URL =
     "https://raw.githubusercontent.com/h43k3rx/erm/refs/heads/main/main.lua"
 
-local ExecutorEnv = _G
-pcall(function()
-    if type(getgenv) == "function" then
-        ExecutorEnv = getgenv()
-    end
-end)
-
 ExecutorEnv.__LowResourceShutdown = false
 
 local QueueFunction =
@@ -227,7 +281,7 @@ local ExecutorName, ExecutorVersion = IdentifyExecutor()
 -- VERSION MANAGER
 --==================================================
 
-local SCRIPT_VERSION = "1.2.1"
+local SCRIPT_VERSION = "1.3.0"
 local VERSION_URL =
     "https://raw.githubusercontent.com/h43k3rx/erm/refs/heads/main/versions.txt"
 
@@ -1187,6 +1241,11 @@ end
 SetGuiParent(BlackGui)
 SetGuiParent(ScreenGui)
 
+local activeInstanceState = ExecutorEnv[INSTANCE_STATE_KEY]
+if type(activeInstanceState) == "table" and activeInstanceState.token == InstanceToken then
+    activeInstanceState.status = "running"
+end
+
 --==================================================
 -- SHUTDOWN
 --==================================================
@@ -1198,6 +1257,11 @@ local function ShutdownScript()
 
     Destroyed = true
     ExecutorEnv.__LowResourceShutdown = true
+
+    local activeState = ExecutorEnv[INSTANCE_STATE_KEY]
+    if type(activeState) == "table" and activeState.token == InstanceToken then
+        ExecutorEnv[INSTANCE_STATE_KEY] = nil
+    end
 
     if Enabled then
         DisableOptimizer()
