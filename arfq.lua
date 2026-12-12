@@ -21,6 +21,11 @@ local Players = game:GetService("Players")
 local TweenService = game:GetService("TweenService")
 local LocalPlayer = Players.LocalPlayer
 local PlayerGui = LocalPlayer:WaitForChild("PlayerGui")
+local UIS = game:GetService("UserInputService")
+
+-- CUSTOM KEYBINDS: change these Enum.KeyCode values as desired.
+local KEYBIND_TOGGLE_UI = Enum.KeyCode.RightShift
+local KEYBIND_TOGGLE_MONITOR = Enum.KeyCode.RightControl
 
 local REPO_RAW_URL =
     "https://raw.githubusercontent.com/h43k3rx/erm/main/arfq.lua"
@@ -40,15 +45,26 @@ local STATE_KEY = "__ARFQ_State"
 local previous = type(Env) == "table" and Env[STATE_KEY] or nil
 
 if type(previous) == "table" and previous.running then
-    warn("[ARFQ] Already running in this server.")
-    return
+    -- Prefer the previous instance's cleanup routine before starting a fresh copy.
+    if type(previous.shutdown) == "function" then
+        pcall(previous.shutdown)
+    else
+        -- Backward-compatible cleanup for older ARFQ versions.
+        for _, service in ipairs({game:GetService("CoreGui"), PlayerGui}) do
+            pcall(function()
+                local old = service:FindFirstChild("ARFQ")
+                if old then old:Destroy() end
+            end)
+        end
+    end
 end
 
 local token = {}
 Env[STATE_KEY] = {
     running = true,
     token = token,
-    jobId = tostring(game.JobId or "")
+    jobId = tostring(game.JobId or ""),
+    shutdown = nil
 }
 
 local function IsCurrent()
@@ -100,12 +116,12 @@ RegisterTeleportQueue()
 -- UI
 --==================================================
 
-local oldGui
-pcall(function()
-    oldGui = game:GetService("CoreGui"):FindFirstChild("ARFQ")
-end)
-if oldGui then
-    pcall(function() oldGui:Destroy() end)
+-- Remove stale copies from either supported parent before creating the new UI.
+for _, service in ipairs({game:GetService("CoreGui"), PlayerGui}) do
+    pcall(function()
+        local oldGui = service:FindFirstChild("ARFQ")
+        if oldGui then oldGui:Destroy() end
+    end)
 end
 
 local Gui = Instance.new("ScreenGui")
@@ -310,6 +326,7 @@ Footer.Parent = Main
 
 local MAX_LOGS = 80
 local LOG_COOLDOWN = 2
+local monitoringEnabled = true
 local lastLogAt = {}
 local logCount = 0
 local connections = {}
@@ -367,6 +384,9 @@ AddLog("A/B automation unavailable through supported Roblox client APIs.", C.ora
 --==================================================
 
 local function TrackPlayer(player, eventName)
+    if not monitoringEnabled then
+        return
+    end
     if player == LocalPlayer then
         return
     end
@@ -385,7 +405,8 @@ end)
 local function CountPlayers()
     local count = math.max(0, #Players:GetPlayers() - 1)
     Status.Text = string.format(
-        "STATUS: MONITORING ONLY  |  PLAYERS: %d  |  SERVER: %s",
+        "STATUS: %s  |  PLAYERS: %d  |  SERVER: %s",
+        monitoringEnabled and "MONITORING ON" or "MONITORING PAUSED",
         count,
         string.sub(tostring(game.JobId), 1, 8)
     )
@@ -448,7 +469,6 @@ Header.InputChanged:Connect(function(input)
     end
 end)
 
-local UIS = game:GetService("UserInputService")
 connections.Drag = UIS.InputChanged:Connect(function(input)
     if dragging and input == dragInput then
         local delta = input.Position - dragStart
@@ -481,6 +501,34 @@ local function Shutdown()
 end
 
 Close.MouseButton1Click:Connect(Shutdown)
+
+-- Store cleanup on the singleton so a later execution can replace this instance safely.
+if IsCurrent() then
+    Env[STATE_KEY].shutdown = Shutdown
+end
+
+-- Global keybinds remain active while the window is hidden.
+connections.Keybinds = UIS.InputBegan:Connect(function(input, gameProcessed)
+    if gameProcessed or destroyed or not IsCurrent() then
+        return
+    end
+
+    if input.KeyCode == KEYBIND_TOGGLE_UI then
+        Main.Visible = not Main.Visible
+        AddLog("UI " .. (Main.Visible and "shown." or "hidden."),
+            C.accent, "ui-toggle:" .. tostring(Main.Visible))
+    elseif input.KeyCode == KEYBIND_TOGGLE_MONITOR then
+        monitoringEnabled = not monitoringEnabled
+        CountPlayers()
+        AddLog("Player activity monitoring " ..
+            (monitoringEnabled and "enabled." or "paused."),
+            monitoringEnabled and C.green or C.orange,
+            "monitor-toggle:" .. tostring(monitoringEnabled))
+    end
+end)
+
+AddLog("Keybinds: " .. KEYBIND_TOGGLE_UI.Name .. " = UI, " ..
+    KEYBIND_TOGGLE_MONITOR.Name .. " = monitoring.", C.muted, "keybinds")
 
 AddLog("Teleport auto-load: " .. (type(QueueFunction) == "function" and "queued" or "unsupported executor"), C.muted, "queue-status")
 print("[ARFQ] Loaded. A/B request actions are intentionally not automated.")
