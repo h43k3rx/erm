@@ -281,7 +281,7 @@ local ExecutorName, ExecutorVersion = IdentifyExecutor()
 -- VERSION MANAGER
 --==================================================
 
-local SCRIPT_VERSION = "1.3.2-SNAPSHOT"
+local SCRIPT_VERSION = "1.3.3-SNAPSHOT"
 local VERSION_URL =
     "https://raw.githubusercontent.com/h43k3rx/erm/refs/heads/main/versions.txt"
 
@@ -290,7 +290,8 @@ local function ParseVersion(value)
         return nil
     end
 
-    local major, minor, patch = value:match("^v?(%d+)%.(%d+)%.(%d+)$")
+    -- Accept prerelease labels such as 1.3.3-SNAPSHOT while comparing numeric parts.
+    local major, minor, patch = value:match("^v?(%d+)%.(%d+)%.(%d+)")
     if not major then
         return nil
     end
@@ -601,7 +602,7 @@ local function IsInteractionObject(obj)
         or obj.ClassName == "TouchTransmitter"
 end
 
-local function IsProtectedMapPart(part)
+local function IsProtectedMapPart(part, protectedModels)
     if part:IsA("Seat") or part:IsA("VehicleSeat")
         or part:IsA("SpawnLocation") or part:IsA("TrussPart") then
         return true
@@ -618,7 +619,11 @@ local function IsProtectedMapPart(part)
             return true
         end
 
-        if ancestor:IsA("Model") then
+        if protectedModels and protectedModels[ancestor] then
+            return true
+        end
+
+        if not protectedModels and ancestor:IsA("Model") then
             for _, descendant in ipairs(ancestor:GetDescendants()) do
                 if IsInteractionObject(descendant) then
                     return true
@@ -629,28 +634,30 @@ local function IsProtectedMapPart(part)
         ancestor = ancestor.Parent
     end
 
-    for _, descendant in ipairs(part:GetDescendants()) do
-        if IsInteractionObject(descendant) then
-            return true
+    if not protectedModels then
+        for _, descendant in ipairs(part:GetDescendants()) do
+            if IsInteractionObject(descendant) then
+                return true
+            end
         end
     end
 
     return false
 end
 
-local function ApplyMapObject(obj)
+local function ApplyMapObject(obj, protectedModels)
     if not Config.RemoveMaps or not obj or not obj.Parent then
         return
     end
 
     if obj:IsA("BasePart") then
-        if not IsProtectedMapPart(obj) then
+        if not IsProtectedMapPart(obj, protectedModels) then
             SaveMapProperty(obj, "Transparency", 1)
             SaveMapProperty(obj, "LocalTransparencyModifier", 1)
         end
     elseif obj:IsA("Decal") or obj:IsA("Texture") then
         local parent = obj.Parent
-        if not (parent and parent:IsA("BasePart") and IsProtectedMapPart(parent)) then
+        if not (parent and parent:IsA("BasePart") and IsProtectedMapPart(parent, protectedModels)) then
             SaveMapProperty(obj, "Transparency", 1)
         end
     elseif obj:IsA("ParticleEmitter") or obj:IsA("Trail")
@@ -660,25 +667,82 @@ local function ApplyMapObject(obj)
     end
 end
 
+local function GetMapObjectPosition(obj)
+    if obj:IsA("BasePart") then
+        return obj.Position
+    end
+
+    local parent = obj.Parent
+    while parent and parent ~= Workspace do
+        if parent:IsA("BasePart") then
+            return parent.Position
+        elseif parent:IsA("Attachment") then
+            return parent.WorldPosition
+        end
+        parent = parent.Parent
+    end
+
+    return nil
+end
+
 local function ApplyMapRemoval()
     if not Config.RemoveMaps then
         MapRemovalRunId += 1
         return
     end
 
-    -- Process the map gradually so a large workspace does not freeze the client.
     MapRemovalRunId += 1
     local runId = MapRemovalRunId
 
     task.spawn(function()
+        -- Snapshot once, cache interaction-bearing models, and only sort visual objects.
         local descendants = Workspace:GetDescendants()
+        local protectedModels = {}
+        local candidates = {}
 
-        for index, obj in ipairs(descendants) do
+        for _, obj in ipairs(descendants) do
+            if IsInteractionObject(obj) then
+                local ancestor = obj.Parent
+                while ancestor and ancestor ~= Workspace do
+                    if ancestor:IsA("Model") then
+                        protectedModels[ancestor] = true
+                    end
+                    ancestor = ancestor.Parent
+                end
+            end
+        end
+
+        local character = Players.LocalPlayer and Players.LocalPlayer.Character
+        local root = character and character:FindFirstChild("HumanoidRootPart")
+        local origin = root and root.Position
+
+        for _, obj in ipairs(descendants) do
+            if obj:IsA("BasePart") then
+                if not IsProtectedMapPart(obj, protectedModels) then
+                    local position = obj.Position
+                    local distance = origin and (position - origin).Magnitude or math.huge
+                    candidates[#candidates + 1] = {Object = obj, Distance = distance}
+                end
+            elseif obj:IsA("Decal") or obj:IsA("Texture")
+                or obj:IsA("ParticleEmitter") or obj:IsA("Trail")
+                or obj:IsA("Beam") or obj:IsA("Fire")
+                or obj:IsA("Smoke") or obj:IsA("Sparkles") then
+                local position = GetMapObjectPosition(obj)
+                local distance = origin and position and (position - origin).Magnitude or math.huge
+                candidates[#candidates + 1] = {Object = obj, Distance = distance}
+            end
+        end
+
+        table.sort(candidates, function(a, b)
+            return a.Distance < b.Distance
+        end)
+
+        for index, candidate in ipairs(candidates) do
             if Destroyed or not Config.RemoveMaps or runId ~= MapRemovalRunId then
                 return
             end
 
-            ApplyMapObject(obj)
+            ApplyMapObject(candidate.Object, protectedModels)
 
             if index % MAP_REMOVAL_BATCH_SIZE == 0 then
                 task.wait()
