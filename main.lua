@@ -647,7 +647,8 @@ local function ApplyTextureUnload()
     task.spawn(function()
         local workspaceObjects = Workspace:GetDescendants()
         local lightingObjects = Lighting:GetDescendants()
-        local total = #workspaceObjects + #lightingObjects
+        local guiObjects = PlayerGui:GetDescendants()
+        local total = #workspaceObjects + #lightingObjects + #guiObjects
         local processed = 0
 
         local function ProcessList(objects)
@@ -667,6 +668,7 @@ local function ApplyTextureUnload()
 
         if not ProcessList(workspaceObjects) then return end
         if not ProcessList(lightingObjects) then return end
+        if not ProcessList(guiObjects) then return end
 
         if TextureUnloadLabel then
             TextureUnloadLabel.Text = string.format(
@@ -1831,6 +1833,15 @@ Connections.DescendantAdded = Workspace.DescendantAdded:Connect(function(obj)
 end)
 
 Connections.LightingDescendantAdded = Lighting.DescendantAdded:Connect(function(obj)
+    if Destroyed then return end
+    task.defer(function()
+        if not Destroyed and Config.UnloadTextures then
+            UnloadTextureObject(obj)
+        end
+    end)
+end)
+
+Connections.PlayerGuiDescendantAdded = PlayerGui.DescendantAdded:Connect(function(obj)
     if Destroyed then return end
     task.defer(function()
         if not Destroyed and Config.UnloadTextures then
