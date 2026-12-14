@@ -589,6 +589,21 @@ local MAP_REMOVAL_BATCH_SIZE = 150
 local TextureUnloadCount = 0
 local TextureUnloadLabel
 local function IsProtectedTextureObject(obj)
+    if obj:IsA("BasePart") then
+        if obj:IsA("Seat") or obj:IsA("VehicleSeat")
+            or obj:IsA("SpawnLocation") or obj:IsA("TrussPart") then
+            return true
+        end
+        local model = obj:FindFirstAncestorOfClass("Model")
+        if model and Players:GetPlayerFromCharacter(model) then return true end
+        for _, child in ipairs(obj:GetDescendants()) do
+            if child:IsA("ProximityPrompt") or child:IsA("ClickDetector")
+                or child.ClassName == "TouchTransmitter" then
+                return true
+            end
+        end
+    end
+
     local ancestor = obj
     while ancestor and ancestor ~= Workspace and ancestor ~= Lighting do
         if ancestor:IsA("Tool") or ancestor:IsA("Accessory") then return true end
@@ -615,6 +630,14 @@ local function UnloadTextureObject(obj)
         ok = pcall(function()
             obj.TextureID = ""
             obj.MaterialVariant = ""
+            obj.Transparency = 1
+            obj.LocalTransparencyModifier = 1
+        end)
+    elseif obj:IsA("BasePart") then
+        -- Hide geometry without changing collision, touch, query or physics.
+        ok = pcall(function()
+            obj.Transparency = 1
+            obj.LocalTransparencyModifier = 1
         end)
     elseif obj:IsA("SpecialMesh") then
         ok = pcall(function() obj.TextureId = "" end)
