@@ -236,6 +236,7 @@ local UIS = game:GetService("UserInputService")
 local RunService = game:GetService("RunService")
 local Lighting = game:GetService("Lighting")
 local Workspace = game:GetService("Workspace")
+local Lighting = game:GetService("Lighting")
 local HttpService = game:GetService("HttpService")
 
 --==================================================
@@ -281,7 +282,7 @@ local ExecutorName, ExecutorVersion = IdentifyExecutor()
 -- VERSION MANAGER
 --==================================================
 
-local SCRIPT_VERSION = "1.3.5-SNAPSHOT"
+local SCRIPT_VERSION = "1.3.6"
 local VERSION_URL =
     "https://raw.githubusercontent.com/h43k3rx/erm/refs/heads/main/versions.txt"
 
@@ -496,6 +497,8 @@ local function AutoSave()
 end
 
 LoadConfig()
+-- This destructive visual option is session-only: rejoining starts with it OFF.
+Config.UnloadTextures = false
 
 --==================================================
 -- FPS
@@ -581,12 +584,13 @@ end
 local MapRemovalRunId = 0
 local MAP_REMOVAL_BATCH_SIZE = 150
 
--- Session-only local texture removal. Roblox still owns its GPU/texture cache.
+-- DEEP ASSET UNLOAD: strip local visual assets while preserving gameplay instances.
+-- This cannot force Roblox to release engine-managed GPU/texture cache memory.
 local TextureUnloadCount = 0
 local TextureUnloadLabel
 local function IsProtectedTextureObject(obj)
     local ancestor = obj
-    while ancestor and ancestor ~= Workspace do
+    while ancestor and ancestor ~= Workspace and ancestor ~= Lighting do
         if ancestor:IsA("Tool") or ancestor:IsA("Accessory") then return true end
         if ancestor:IsA("Model") and Players:GetPlayerFromCharacter(ancestor) then return true end
         ancestor = ancestor.Parent
@@ -594,37 +598,81 @@ local function IsProtectedTextureObject(obj)
     return false
 end
 
+local function CountTextureUnload()
+    TextureUnloadCount += 1
+end
+
 local function UnloadTextureObject(obj)
     if not Config.UnloadTextures or not obj or not obj.Parent then return end
+    if IsProtectedTextureObject(obj) then return end
+
+    local class = obj.ClassName
+    local ok = false
+
     if obj:IsA("Decal") or obj:IsA("Texture") or obj:IsA("SurfaceAppearance") then
-        if IsProtectedTextureObject(obj) then return end
-        local ok = pcall(function() obj:Destroy() end)
-        if ok then TextureUnloadCount += 1 end
+        ok = pcall(function() obj:Destroy() end)
+    elseif obj:IsA("MeshPart") then
+        ok = pcall(function()
+            obj.TextureID = ""
+            obj.MaterialVariant = ""
+        end)
+    elseif obj:IsA("SpecialMesh") then
+        ok = pcall(function() obj.TextureId = "" end)
+    elseif obj:IsA("ImageLabel") or obj:IsA("ImageButton") then
+        -- Clear only the image; ImageButton input/click behavior remains.
+        ok = pcall(function() obj.Image = "" end)
+    elseif obj:IsA("ParticleEmitter") or obj:IsA("Trail") or obj:IsA("Beam")
+        or obj:IsA("Fire") or obj:IsA("Smoke") or obj:IsA("Sparkles")
+        or obj:IsA("Highlight") or obj:IsA("PointLight") or obj:IsA("SpotLight")
+        or obj:IsA("SurfaceLight") then
+        ok = pcall(function() obj.Enabled = false end)
+    elseif obj:IsA("PostEffect") then
+        ok = pcall(function() obj.Enabled = false end)
+    elseif class == "Sky" or class == "Atmosphere" or class == "Clouds" then
+        ok = pcall(function() obj:Destroy() end)
     end
+
+    if ok then CountTextureUnload() end
 end
 
 local function ApplyTextureUnload()
     if not Config.UnloadTextures then
-        if TextureUnloadLabel then TextureUnloadLabel.Text = "OFF - REJOIN TO RESTORE TEXTURES" end
+        if TextureUnloadLabel then TextureUnloadLabel.Text = "OFF - REJOIN TO RESTORE VISUAL ASSETS" end
         return
     end
+
     TextureUnloadCount = 0
-    if TextureUnloadLabel then TextureUnloadLabel.Text = "UNLOAD TEXTURES: SCANNING..." end
+    if TextureUnloadLabel then TextureUnloadLabel.Text = "DEEP UNLOAD: SCANNING..." end
+
     task.spawn(function()
-        local descendants = Workspace:GetDescendants()
-        local total = #descendants
-        for index, obj in ipairs(descendants) do
-            if not Config.UnloadTextures then break end
-            UnloadTextureObject(obj)
-            if index % 150 == 0 then
-                if TextureUnloadLabel then
-                    TextureUnloadLabel.Text = string.format("UNLOAD TEXTURES: %d/%d", index, total)
+        local workspaceObjects = Workspace:GetDescendants()
+        local lightingObjects = Lighting:GetDescendants()
+        local total = #workspaceObjects + #lightingObjects
+        local processed = 0
+
+        local function ProcessList(objects)
+            for _, obj in ipairs(objects) do
+                if not Config.UnloadTextures then return false end
+                UnloadTextureObject(obj)
+                processed += 1
+                if processed % 150 == 0 then
+                    if TextureUnloadLabel then
+                        TextureUnloadLabel.Text = string.format("DEEP UNLOAD: %d/%d", processed, total)
+                    end
+                    task.wait()
                 end
-                task.wait()
             end
+            return true
         end
+
+        if not ProcessList(workspaceObjects) then return end
+        if not ProcessList(lightingObjects) then return end
+
         if TextureUnloadLabel then
-            TextureUnloadLabel.Text = string.format("UNLOAD TEXTURES: %d REMOVED | REJOIN TO RESTORE", TextureUnloadCount)
+            TextureUnloadLabel.Text = string.format(
+                "DEEP UNLOAD: %d VISUAL ASSETS | REJOIN TO RESTORE",
+                TextureUnloadCount
+            )
         end
     end)
 end
@@ -1777,6 +1825,15 @@ Connections.DescendantAdded = Workspace.DescendantAdded:Connect(function(obj)
             ApplyMapObject(obj)
         end
         if Config.UnloadTextures then
+            UnloadTextureObject(obj)
+        end
+    end)
+end)
+
+Connections.LightingDescendantAdded = Lighting.DescendantAdded:Connect(function(obj)
+    if Destroyed then return end
+    task.defer(function()
+        if not Destroyed and Config.UnloadTextures then
             UnloadTextureObject(obj)
         end
     end)
