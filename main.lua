@@ -342,6 +342,7 @@ local Defaults = {
     Lights = true,
     BlackScreen = false,
     RemoveMaps = false,
+    UnloadTextures = false,
     AutoEnable = true,
     Mode = "CUSTOM",
     OpenGuiKey = "Home",
@@ -579,6 +580,54 @@ end
 
 local MapRemovalRunId = 0
 local MAP_REMOVAL_BATCH_SIZE = 150
+
+-- Session-only local texture removal. Roblox still owns its GPU/texture cache.
+local TextureUnloadCount = 0
+local TextureUnloadLabel
+local function IsProtectedTextureObject(obj)
+    local ancestor = obj
+    while ancestor and ancestor ~= Workspace do
+        if ancestor:IsA("Tool") or ancestor:IsA("Accessory") then return true end
+        if ancestor:IsA("Model") and Players:GetPlayerFromCharacter(ancestor) then return true end
+        ancestor = ancestor.Parent
+    end
+    return false
+end
+
+local function UnloadTextureObject(obj)
+    if not Config.UnloadTextures or not obj or not obj.Parent then return end
+    if obj:IsA("Decal") or obj:IsA("Texture") or obj:IsA("SurfaceAppearance") then
+        if IsProtectedTextureObject(obj) then return end
+        local ok = pcall(function() obj:Destroy() end)
+        if ok then TextureUnloadCount += 1 end
+    end
+end
+
+local function ApplyTextureUnload()
+    if not Config.UnloadTextures then
+        if TextureUnloadLabel then TextureUnloadLabel.Text = "OFF - REJOIN TO RESTORE TEXTURES" end
+        return
+    end
+    TextureUnloadCount = 0
+    if TextureUnloadLabel then TextureUnloadLabel.Text = "UNLOAD TEXTURES: SCANNING..." end
+    task.spawn(function()
+        local descendants = Workspace:GetDescendants()
+        local total = #descendants
+        for index, obj in ipairs(descendants) do
+            if not Config.UnloadTextures then break end
+            UnloadTextureObject(obj)
+            if index % 150 == 0 then
+                if TextureUnloadLabel then
+                    TextureUnloadLabel.Text = string.format("UNLOAD TEXTURES: %d/%d", index, total)
+                end
+                task.wait()
+            end
+        end
+        if TextureUnloadLabel then
+            TextureUnloadLabel.Text = string.format("UNLOAD TEXTURES: %d REMOVED | REJOIN TO RESTORE", TextureUnloadCount)
+        end
+    end)
+end
 local MapProgressLabel, MapProgressFill
 local function SetMapProgress(done, total, state)
     if MapProgressLabel then
@@ -981,8 +1030,8 @@ ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 
 local Main = Instance.new("Frame")
 Main.Name = "Main"
-Main.Size = UDim2.fromOffset(330, 680)
-Main.Position = UDim2.new(0.5, -165, 0.5, -340)
+Main.Size = UDim2.fromOffset(330, 730)
+Main.Position = UDim2.new(0.5, -165, 0.5, -365)
 Main.BackgroundColor3 = Color3.fromRGB(23, 23, 28)
 Main.BorderSizePixel = 0
 Main.Parent = ScreenGui
@@ -1309,6 +1358,27 @@ local UpdateLights = MakeToggle("DISABLE LIGHTS", "Lights", 372)
 local UpdateBlackScreen = MakeToggle("BLACK SCREEN", "BlackScreen", 410)
 local UpdateRemoveMaps = MakeToggle("REMOVE MAPS", "RemoveMaps", 448)
 
+-- One-way for this session: OFF stops future removals but does not restore assets.
+local UnloadTexturesButton = MakeButton(Main, "", UDim2.fromOffset(15, 516), UDim2.new(1, -30, 0, 32))
+local function UpdateUnloadTexturesUI()
+    local enabled = Config.UnloadTextures
+    UnloadTexturesButton.Text = "UNLOAD TEXTURES     [" .. (enabled and "ON" or "OFF") .. "]"
+    UnloadTexturesButton.TextColor3 = enabled and Color3.fromRGB(230, 175, 105) or Color3.fromRGB(210, 210, 215)
+end
+UnloadTexturesButton.MouseButton1Click:Connect(function()
+    Config.UnloadTextures = not Config.UnloadTextures
+    UpdateUnloadTexturesUI()
+    if Config.UnloadTextures then
+        ApplyTextureUnload()
+    elseif TextureUnloadLabel then
+        TextureUnloadLabel.Text = "OFF - REJOIN REQUIRED TO RESTORE TEXTURES"
+    end
+    AutoSave()
+end)
+TextureUnloadLabel = MakeLabel(Main, "OFF - REJOIN REQUIRED TO RESTORE TEXTURES", UDim2.fromOffset(15, 550), UDim2.new(1, -30, 0, 16), 9)
+TextureUnloadLabel.TextColor3 = Color3.fromRGB(220, 170, 105)
+UpdateUnloadTexturesUI()
+
 -- REMOVE MAPS progress indicator
 MapProgressLabel = MakeLabel(
     Main,
@@ -1371,6 +1441,7 @@ local function UpdateConfigUI()
     UpdateLights()
     UpdateBlackScreen()
     UpdateRemoveMaps()
+    UpdateUnloadTexturesUI()
     if UpdateKeybindUI then UpdateKeybindUI() end
 
     if Enabled then
@@ -1384,6 +1455,7 @@ local function UpdateConfigUI()
     else
         RestoreMapVisuals()
     end
+    if Config.UnloadTextures then ApplyTextureUnload() end
 end
 
 for mode, button in pairs(ModeButtons) do
@@ -1401,8 +1473,8 @@ for mode, button in pairs(ModeButtons) do
     end)
 end
 
-LoadConfigButton.Position = UDim2.fromOffset(15, 518)
-ResetConfigButton.Position = UDim2.new(0.5, 5, 0, 518)
+LoadConfigButton.Position = UDim2.fromOffset(15, 578)
+ResetConfigButton.Position = UDim2.new(0.5, 5, 0, 578)
 
 LoadConfigButton.MouseButton1Click:Connect(function()
     LoadConfig()
@@ -1429,14 +1501,14 @@ local PendingKeybind = nil
 local OpenGuiKeyButton = MakeButton(
     Main,
     "",
-    UDim2.fromOffset(15, 556),
+    UDim2.fromOffset(15, 616),
     UDim2.new(0.5, -20, 0, 26)
 )
 
 local ToggleOptimizeKeyButton = MakeButton(
     Main,
     "",
-    UDim2.new(0.5, 5, 0, 556),
+    UDim2.new(0.5, 5, 0, 616),
     UDim2.new(0.5, -20, 0, 26)
 )
 
@@ -1463,7 +1535,7 @@ UpdateKeybindUI()
 MakeLabel(
     Main,
     "Click a keybind button, then press your desired key.",
-    UDim2.fromOffset(15, 586),
+    UDim2.fromOffset(15, 646),
     UDim2.new(1, -30, 0, 16),
     9
 ).TextColor3 = Color3.fromRGB(145, 145, 155)
@@ -1471,7 +1543,7 @@ MakeLabel(
 MakeLabel(
     Main,
     "CONFIG AUTO-SAVES WHEN SETTINGS CHANGE",
-    UDim2.fromOffset(15, 609),
+    UDim2.fromOffset(15, 669),
     UDim2.new(1, -30, 0, 16),
     9
 ).TextColor3 = Color3.fromRGB(120, 220, 150)
@@ -1479,7 +1551,7 @@ MakeLabel(
 local RuntimeLabel = MakeLabel(
     Main,
     string.format("Executor: %s | Versions: v%s", ExecutorName, SCRIPT_VERSION),
-    UDim2.fromOffset(15, 634),
+    UDim2.fromOffset(15, 694),
     UDim2.new(1, -30, 0, 18),
     9
 )
@@ -1488,7 +1560,7 @@ RuntimeLabel.TextColor3 = Color3.fromRGB(145, 145, 160)
 local UpdateCheckLabel = MakeLabel(
     Main,
     "UPDATE CHECK: STARTING...",
-    UDim2.fromOffset(15, 654),
+    UDim2.fromOffset(15, 714),
     UDim2.new(1, -30, 0, 18),
     9
 )
@@ -1703,6 +1775,9 @@ Connections.DescendantAdded = Workspace.DescendantAdded:Connect(function(obj)
 
         if Config.RemoveMaps then
             ApplyMapObject(obj)
+        end
+        if Config.UnloadTextures then
+            UnloadTextureObject(obj)
         end
     end)
 end)
