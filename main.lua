@@ -961,8 +961,8 @@ ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 
 local Main = Instance.new("Frame")
 Main.Name = "Main"
-Main.Size = UDim2.fromOffset(330, 650)
-Main.Position = UDim2.new(0.5, -165, 0.5, -325)
+Main.Size = UDim2.fromOffset(330, 680)
+Main.Position = UDim2.new(0.5, -165, 0.5, -340)
 Main.BackgroundColor3 = Color3.fromRGB(23, 23, 28)
 Main.BorderSizePixel = 0
 Main.Parent = ScreenGui
@@ -1289,6 +1289,37 @@ local UpdateLights = MakeToggle("DISABLE LIGHTS", "Lights", 372)
 local UpdateBlackScreen = MakeToggle("BLACK SCREEN", "BlackScreen", 410)
 local UpdateRemoveMaps = MakeToggle("REMOVE MAPS", "RemoveMaps", 448)
 
+-- REMOVE MAPS progress indicator
+MapProgressLabel = MakeLabel(
+    Main,
+    "REMOVE MAPS: IDLE",
+    UDim2.fromOffset(15, 482),
+    UDim2.new(1, -30, 0, 16),
+    9
+)
+MapProgressLabel.TextColor3 = Color3.fromRGB(145, 185, 220)
+
+local MapProgressBack = Instance.new("Frame")
+MapProgressBack.Position = UDim2.fromOffset(15, 501)
+MapProgressBack.Size = UDim2.new(1, -30, 0, 7)
+MapProgressBack.BackgroundColor3 = Color3.fromRGB(48, 48, 58)
+MapProgressBack.BorderSizePixel = 0
+MapProgressBack.Parent = Main
+
+local MapProgressBackCorner = Instance.new("UICorner")
+MapProgressBackCorner.CornerRadius = UDim.new(1, 0)
+MapProgressBackCorner.Parent = MapProgressBack
+
+MapProgressFill = Instance.new("Frame")
+MapProgressFill.Size = UDim2.new(0, 0, 1, 0)
+MapProgressFill.BackgroundColor3 = Color3.fromRGB(90, 175, 125)
+MapProgressFill.BorderSizePixel = 0
+MapProgressFill.Parent = MapProgressBack
+
+local MapProgressFillCorner = Instance.new("UICorner")
+MapProgressFillCorner.CornerRadius = UDim.new(1, 0)
+MapProgressFillCorner.Parent = MapProgressFill
+
 --==================================================
 -- CONFIG BUTTONS
 --==================================================
@@ -1350,8 +1381,8 @@ for mode, button in pairs(ModeButtons) do
     end)
 end
 
-LoadConfigButton.Position = UDim2.fromOffset(15, 486)
-ResetConfigButton.Position = UDim2.new(0.5, 5, 0, 486)
+LoadConfigButton.Position = UDim2.fromOffset(15, 518)
+ResetConfigButton.Position = UDim2.new(0.5, 5, 0, 518)
 
 LoadConfigButton.MouseButton1Click:Connect(function()
     LoadConfig()
@@ -1378,14 +1409,14 @@ local PendingKeybind = nil
 local OpenGuiKeyButton = MakeButton(
     Main,
     "",
-    UDim2.fromOffset(15, 524),
+    UDim2.fromOffset(15, 556),
     UDim2.new(0.5, -20, 0, 26)
 )
 
 local ToggleOptimizeKeyButton = MakeButton(
     Main,
     "",
-    UDim2.new(0.5, 5, 0, 524),
+    UDim2.new(0.5, 5, 0, 556),
     UDim2.new(0.5, -20, 0, 26)
 )
 
@@ -1412,7 +1443,7 @@ UpdateKeybindUI()
 MakeLabel(
     Main,
     "Click a keybind button, then press your desired key.",
-    UDim2.fromOffset(15, 554),
+    UDim2.fromOffset(15, 586),
     UDim2.new(1, -30, 0, 16),
     9
 ).TextColor3 = Color3.fromRGB(145, 145, 155)
@@ -1420,7 +1451,7 @@ MakeLabel(
 MakeLabel(
     Main,
     "CONFIG AUTO-SAVES WHEN SETTINGS CHANGE",
-    UDim2.fromOffset(15, 577),
+    UDim2.fromOffset(15, 609),
     UDim2.new(1, -30, 0, 16),
     9
 ).TextColor3 = Color3.fromRGB(120, 220, 150)
@@ -1428,7 +1459,7 @@ MakeLabel(
 local RuntimeLabel = MakeLabel(
     Main,
     string.format("Executor: %s | Versions: v%s", ExecutorName, SCRIPT_VERSION),
-    UDim2.fromOffset(15, 602),
+    UDim2.fromOffset(15, 634),
     UDim2.new(1, -30, 0, 18),
     9
 )
@@ -1437,7 +1468,7 @@ RuntimeLabel.TextColor3 = Color3.fromRGB(145, 145, 160)
 local UpdateCheckLabel = MakeLabel(
     Main,
     "UPDATE CHECK: STARTING...",
-    UDim2.fromOffset(15, 622),
+    UDim2.fromOffset(15, 654),
     UDim2.new(1, -30, 0, 18),
     9
 )
