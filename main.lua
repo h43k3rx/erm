@@ -281,7 +281,7 @@ local ExecutorName, ExecutorVersion = IdentifyExecutor()
 -- VERSION MANAGER
 --==================================================
 
-local SCRIPT_VERSION = "1.3.4-SNAPSHOT"
+local SCRIPT_VERSION = "1.3.5-SNAPSHOT"
 local VERSION_URL =
     "https://raw.githubusercontent.com/h43k3rx/erm/refs/heads/main/versions.txt"
 
@@ -1030,8 +1030,8 @@ ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 
 local Main = Instance.new("Frame")
 Main.Name = "Main"
-Main.Size = UDim2.fromOffset(330, 730)
-Main.Position = UDim2.new(0.5, -165, 0.5, -365)
+Main.Size = UDim2.fromOffset(330, 750)
+Main.Position = UDim2.new(0.5, -165, 0.5, -375)
 Main.BackgroundColor3 = Color3.fromRGB(23, 23, 28)
 Main.BorderSizePixel = 0
 Main.Parent = ScreenGui
@@ -1788,6 +1788,9 @@ end)
 
 UpdateStatus()
 ApplyBlackScreen()
+if Config.UnloadTextures then
+    ApplyTextureUnload()
+end
 
 task.spawn(function()
     for attempt = 1, 6 do
