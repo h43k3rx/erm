@@ -282,7 +282,7 @@ local ExecutorName, ExecutorVersion = IdentifyExecutor()
 -- VERSION MANAGER
 --==================================================
 
-local SCRIPT_VERSION = "1.3.6"
+local SCRIPT_VERSION = "1.3.7"
 local VERSION_URL =
     "https://raw.githubusercontent.com/h43k3rx/erm/refs/heads/main/versions.txt"
 
@@ -588,6 +588,50 @@ local MAP_REMOVAL_BATCH_SIZE = 150
 -- This cannot force Roblox to release engine-managed GPU/texture cache memory.
 local TextureUnloadCount = 0
 local TextureUnloadLabel
+
+-- Blox Fruits place IDs (First Sea, Second Sea, Third Sea).
+local BLOX_FRUITS_PLACE_IDS = {
+    [2753915549] = true,
+    [4442272183] = true,
+    [7449423635] = true
+}
+
+local function IsBloxFruits()
+    return BLOX_FRUITS_PLACE_IDS[game.PlaceId] == true
+end
+
+local function IsBloxFruitsWaterPlane(obj)
+    if not IsBloxFruits() or not obj:IsA("BasePart") then
+        return false
+    end
+
+    -- Support both a literal "Map.WaterBase-Plane" name and
+    -- WaterBase-Plane parented directly under a Map instance.
+    if obj.Name == "Map.WaterBase-Plane" then
+        return true
+    end
+
+    return obj.Name == "WaterBase-Plane"
+        and obj.Parent ~= nil
+        and obj.Parent.Name == "Map"
+end
+
+local function SetGraySky()
+    local atmosphere = Lighting:FindFirstChildOfClass("Atmosphere")
+    if not atmosphere then
+        atmosphere = Instance.new("Atmosphere")
+        atmosphere.Name = "LowResourceGrayAtmosphere"
+        atmosphere.Parent = Lighting
+    end
+
+    pcall(function()
+        atmosphere.Color = Color3.fromRGB(135, 135, 135)
+        atmosphere.Decay = Color3.fromRGB(100, 100, 100)
+        atmosphere.Density = 0.65
+        atmosphere.Haze = 2
+        atmosphere.Glare = 0
+    end)
+end
 local function IsProtectedTextureObject(obj)
     if obj:IsA("BasePart") then
         if obj:IsA("Seat") or obj:IsA("VehicleSeat")
@@ -624,7 +668,13 @@ local function UnloadTextureObject(obj)
     local class = obj.ClassName
     local ok = false
 
-    if obj:IsA("Decal") or obj:IsA("Texture") or obj:IsA("SurfaceAppearance") then
+    if IsBloxFruitsWaterPlane(obj) then
+        -- Hide the sea surface locally without changing collision or touch behavior.
+        ok = pcall(function()
+            obj.Transparency = 1
+            obj.LocalTransparencyModifier = 1
+        end)
+    elseif obj:IsA("Decal") or obj:IsA("Texture") or obj:IsA("SurfaceAppearance") then
         ok = pcall(function() obj:Destroy() end)
     elseif obj:IsA("MeshPart") then
         ok = pcall(function()
@@ -651,7 +701,20 @@ local function UnloadTextureObject(obj)
         ok = pcall(function() obj.Enabled = false end)
     elseif obj:IsA("PostEffect") then
         ok = pcall(function() obj.Enabled = false end)
-    elseif class == "Sky" or class == "Atmosphere" or class == "Clouds" then
+    elseif class == "Sky" then
+        ok = pcall(function()
+            obj:Destroy()
+            SetGraySky()
+        end)
+    elseif class == "Atmosphere" then
+        ok = pcall(function()
+            obj.Color = Color3.fromRGB(135, 135, 135)
+            obj.Decay = Color3.fromRGB(100, 100, 100)
+            obj.Density = 0.65
+            obj.Haze = 2
+            obj.Glare = 0
+        end)
+    elseif class == "Clouds" then
         ok = pcall(function() obj:Destroy() end)
     end
 
@@ -666,6 +729,9 @@ local function ApplyTextureUnload()
 
     TextureUnloadCount = 0
     if TextureUnloadLabel then TextureUnloadLabel.Text = "DEEP UNLOAD: SCANNING..." end
+
+    -- Replace the skybox with a neutral gray atmosphere.
+    SetGraySky()
 
     task.spawn(function()
         local workspaceObjects = Workspace:GetDescendants()
