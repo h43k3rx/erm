@@ -282,7 +282,7 @@ local ExecutorName, ExecutorVersion = IdentifyExecutor()
 -- VERSION MANAGER
 --==================================================
 
-local SCRIPT_VERSION = "1.3.8"
+local SCRIPT_VERSION = "1.3.9"
 local VERSION_URL =
     "https://raw.githubusercontent.com/h43k3rx/erm/refs/heads/main/versions.txt"
 
@@ -1172,6 +1172,7 @@ Main.Size = UDim2.fromOffset(330, 750)
 Main.Position = UDim2.new(0.5, -165, 0.5, -375)
 Main.BackgroundColor3 = Color3.fromRGB(23, 23, 28)
 Main.BorderSizePixel = 0
+Main.Visible = false -- Start hidden on every server; press HOME to show.
 Main.Parent = ScreenGui
 
 local MainCorner = Instance.new("UICorner")
