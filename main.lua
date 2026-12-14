@@ -282,7 +282,7 @@ local ExecutorName, ExecutorVersion = IdentifyExecutor()
 -- VERSION MANAGER
 --==================================================
 
-local SCRIPT_VERSION = "1.3.7"
+local SCRIPT_VERSION = "1.3.8"
 local VERSION_URL =
     "https://raw.githubusercontent.com/h43k3rx/erm/refs/heads/main/versions.txt"
 
@@ -497,8 +497,7 @@ local function AutoSave()
 end
 
 LoadConfig()
--- This destructive visual option is session-only: rejoining starts with it OFF.
-Config.UnloadTextures = false
+-- UNLOAD TEXTURES is persisted in config and applied after initialization.
 
 --==================================================
 -- FPS
