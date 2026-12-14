@@ -281,7 +281,7 @@ local ExecutorName, ExecutorVersion = IdentifyExecutor()
 -- VERSION MANAGER
 --==================================================
 
-local SCRIPT_VERSION = "1.3.3-SNAPSHOT"
+local SCRIPT_VERSION = "1.3.4-SNAPSHOT"
 local VERSION_URL =
     "https://raw.githubusercontent.com/h43k3rx/erm/refs/heads/main/versions.txt"
 
@@ -578,7 +578,16 @@ local function SaveMapProperty(obj, property, value)
 end
 
 local MapRemovalRunId = 0
-local MAP_REMOVAL_BATCH_SIZE = 100
+local MAP_REMOVAL_BATCH_SIZE = 150
+local MapProgressLabel, MapProgressFill
+local function SetMapProgress(done, total, state)
+    if MapProgressLabel then
+        MapProgressLabel.Text = string.format("REMOVE MAPS: %s  %d/%d", state, done, total)
+    end
+    if MapProgressFill then
+        MapProgressFill.Size = UDim2.new(total > 0 and math.clamp(done / total, 0, 1) or 0, 0, 1, 0)
+    end
+end
 
 local function RestoreMapVisuals()
     -- Cancel any in-progress gradual map pass before restoring visuals.
@@ -602,7 +611,7 @@ local function IsInteractionObject(obj)
         or obj.ClassName == "TouchTransmitter"
 end
 
-local function IsProtectedMapPart(part, protectedModels)
+local function IsProtectedMapPart(part, interactionHosts)
     if part:IsA("Seat") or part:IsA("VehicleSeat")
         or part:IsA("SpawnLocation") or part:IsA("TrussPart") then
         return true
@@ -618,23 +627,15 @@ local function IsProtectedMapPart(part, protectedModels)
         if ancestor:IsA("Tool") or ancestor:IsA("Accessory") then
             return true
         end
-
-        if protectedModels and protectedModels[ancestor] then
-            return true
-        end
-
-        if not protectedModels and ancestor:IsA("Model") then
-            for _, descendant in ipairs(ancestor:GetDescendants()) do
-                if IsInteractionObject(descendant) then
-                    return true
-                end
-            end
-        end
-
         ancestor = ancestor.Parent
     end
 
-    if not protectedModels then
+    -- Protect only the actual part hosting an interaction, not its entire Model.
+    if interactionHosts and interactionHosts[part] then
+        return true
+    end
+
+    if not interactionHosts then
         for _, descendant in ipairs(part:GetDescendants()) do
             if IsInteractionObject(descendant) then
                 return true
@@ -645,24 +646,28 @@ local function IsProtectedMapPart(part, protectedModels)
     return false
 end
 
-local function ApplyMapObject(obj, protectedModels)
+local function ApplyMapObject(obj, interactionHosts)
     if not Config.RemoveMaps or not obj or not obj.Parent then
         return
     end
 
     if obj:IsA("BasePart") then
-        if not IsProtectedMapPart(obj, protectedModels) then
+        if not IsProtectedMapPart(obj, interactionHosts) then
+            -- Visual-only changes: keep collision, touch, query, anchoring and physics intact.
             SaveMapProperty(obj, "Transparency", 1)
             SaveMapProperty(obj, "LocalTransparencyModifier", 1)
         end
     elseif obj:IsA("Decal") or obj:IsA("Texture") then
         local parent = obj.Parent
-        if not (parent and parent:IsA("BasePart") and IsProtectedMapPart(parent, protectedModels)) then
+        if not (parent and parent:IsA("BasePart") and IsProtectedMapPart(parent, interactionHosts)) then
             SaveMapProperty(obj, "Transparency", 1)
         end
     elseif obj:IsA("ParticleEmitter") or obj:IsA("Trail")
         or obj:IsA("Beam") or obj:IsA("Fire")
-        or obj:IsA("Smoke") or obj:IsA("Sparkles") then
+        or obj:IsA("Smoke") or obj:IsA("Sparkles")
+        or obj:IsA("Highlight") then
+        SaveMapProperty(obj, "Enabled", false)
+    elseif obj:IsA("PointLight") or obj:IsA("SpotLight") or obj:IsA("SurfaceLight") then
         SaveMapProperty(obj, "Enabled", false)
     end
 end
@@ -688,6 +693,7 @@ end
 local function ApplyMapRemoval()
     if not Config.RemoveMaps then
         MapRemovalRunId += 1
+        SetMapProgress(0, 0, "OFF")
         return
     end
 
@@ -695,19 +701,20 @@ local function ApplyMapRemoval()
     local runId = MapRemovalRunId
 
     task.spawn(function()
-        -- Snapshot once, cache interaction-bearing models, and only sort visual objects.
+        SetMapProgress(0, 0, "SCANNING")
         local descendants = Workspace:GetDescendants()
-        local protectedModels = {}
+        local interactionHosts = {}
         local candidates = {}
 
+        -- Find only the exact BasePart that hosts each prompt/detector.
         for _, obj in ipairs(descendants) do
             if IsInteractionObject(obj) then
-                local ancestor = obj.Parent
-                while ancestor and ancestor ~= Workspace do
-                    if ancestor:IsA("Model") then
-                        protectedModels[ancestor] = true
-                    end
-                    ancestor = ancestor.Parent
+                local host = obj.Parent
+                while host and host ~= Workspace and not host:IsA("BasePart") do
+                    host = host.Parent
+                end
+                if host and host:IsA("BasePart") then
+                    interactionHosts[host] = true
                 end
             end
         end
@@ -718,15 +725,16 @@ local function ApplyMapRemoval()
 
         for _, obj in ipairs(descendants) do
             if obj:IsA("BasePart") then
-                if not IsProtectedMapPart(obj, protectedModels) then
-                    local position = obj.Position
-                    local distance = origin and (position - origin).Magnitude or math.huge
+                if not IsProtectedMapPart(obj, interactionHosts) then
+                    local distance = origin and (obj.Position - origin).Magnitude or math.huge
                     candidates[#candidates + 1] = {Object = obj, Distance = distance}
                 end
             elseif obj:IsA("Decal") or obj:IsA("Texture")
                 or obj:IsA("ParticleEmitter") or obj:IsA("Trail")
                 or obj:IsA("Beam") or obj:IsA("Fire")
-                or obj:IsA("Smoke") or obj:IsA("Sparkles") then
+                or obj:IsA("Smoke") or obj:IsA("Sparkles")
+                or obj:IsA("Highlight") or obj:IsA("PointLight")
+                or obj:IsA("SpotLight") or obj:IsA("SurfaceLight") then
                 local position = GetMapObjectPosition(obj)
                 local distance = origin and position and (position - origin).Magnitude or math.huge
                 candidates[#candidates + 1] = {Object = obj, Distance = distance}
@@ -737,16 +745,26 @@ local function ApplyMapRemoval()
             return a.Distance < b.Distance
         end)
 
-        for index, candidate in ipairs(candidates) do
+        local total = #candidates
+        local done = 0
+        SetMapProgress(0, total, "REMOVING")
+
+        for _, candidate in ipairs(candidates) do
             if Destroyed or not Config.RemoveMaps or runId ~= MapRemovalRunId then
                 return
             end
 
-            ApplyMapObject(candidate.Object, protectedModels)
+            ApplyMapObject(candidate.Object, interactionHosts)
+            done += 1
 
-            if index % MAP_REMOVAL_BATCH_SIZE == 0 then
+            if done % MAP_REMOVAL_BATCH_SIZE == 0 then
+                SetMapProgress(done, total, "REMOVING")
                 task.wait()
             end
+        end
+
+        if not Destroyed and Config.RemoveMaps and runId == MapRemovalRunId then
+            SetMapProgress(total, total, "DONE")
         end
     end)
 end
