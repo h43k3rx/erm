@@ -611,6 +611,26 @@ local function IsInteractionObject(obj)
         or obj.ClassName == "TouchTransmitter"
 end
 
+local function RestoreInteractionHost(interaction)
+    local host = interaction and interaction.Parent
+    while host and host ~= Workspace and not host:IsA("BasePart") do
+        host = host.Parent
+    end
+
+    local saved = host and MapSavedSettings[host]
+    if not saved then
+        return
+    end
+
+    -- Keep a newly-added prompt/detector host visible while preserving its physics.
+    for property, original in pairs(saved) do
+        pcall(function()
+            host[property] = original
+        end)
+    end
+    MapSavedSettings[host] = nil
+end
+
 local function IsProtectedMapPart(part, interactionHosts)
     if part:IsA("Seat") or part:IsA("VehicleSeat")
         or part:IsA("SpawnLocation") or part:IsA("TrussPart") then
@@ -1671,6 +1691,10 @@ Connections.DescendantAdded = Workspace.DescendantAdded:Connect(function(obj)
     task.defer(function()
         if Destroyed then
             return
+        end
+
+        if IsInteractionObject(obj) then
+            RestoreInteractionHost(obj)
         end
 
         if Enabled then
